@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Allen Organ MIDI Sequencer</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#1e3a8a">
+  <style>
+    :root { font-family: system-ui, -apple-system, sans-serif; color-scheme: dark; }
+    body { margin: 0; background: #0f172a; color: #e2e8f0; padding: 16px; }
+    .container { max-width: 1000px; margin: 0 auto; display: grid; gap: 14px; }
+    .header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+    h1 { margin: 0; font-size: 1.35rem; }
+    .badge { font-size: 0.8rem; padding: 4px 10px; border-radius: 999px; background: #1e293b; color: #93c5fd; }
+    .card { background: #1e293b; border-radius: 10px; padding: 14px; display: grid; gap: 10px; }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    select, input[type="text"] {
+      background: #0f172a; color: #f8fafc; border: 1px solid #334155;
+      border-radius: 6px; padding: 6px 10px; font-size: 0.9rem;
+    }
+    button {
+      background: #2563eb; color: white; border: none; border-radius: 6px;
+      padding: 8px 14px; font-size: 0.9rem; font-weight: 600; cursor: pointer;
+    }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    button.secondary { background: #334155; }
+    button.danger { background: #dc2626; }
+    button.rec-active { background: #b91c1c; }
+    .status { font-weight: 600; color: #38bdf8; min-height: 1.4em; }
+    .grid-2 { display: grid; grid-template-columns: 280px 1fr; gap: 14px; }
+    @media (max-width: 760px) { .grid-2 { grid-template-columns: 1fr; } }
+    .file-list { list-style: none; margin: 0; padding: 0; max-height: 360px; overflow-y: auto; display: grid; gap: 6px; }
+    .file-list li {
+      padding: 8px 10px; background: #0f172a; border: 1px solid #334155;
+      border-radius: 6px; cursor: pointer; font-size: 0.9rem; word-break: break-word;
+    }
+    .file-list li.selected { border-color: #38bdf8; background: #172554; }
+    pre {
+      margin: 0; background: #020617; color: #4ade80; padding: 12px;
+      height: 360px; overflow-y: auto; font-size: 12.5px; border-radius: 6px;
+    }
+    .hint { font-size: 0.8rem; color: #94a3b8; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>Allen MDS-73 MIDI Sequencer</h1>
+      <span id="offline-badge" class="badge">Checking offline cache...</span>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <label>MIDI In: <select id="midi-in"></select></label>
+        <label>MIDI Out: <select id="midi-out"></select></label>
+        <label><input type="checkbox" id="filter-clock" checked> Ignore Active Sensing / Clock (0xFE / 0xF8)</label>
+      </div>
+      <div class="row">
+        <button id="btn-rec">Start Recording</button>
+        <button id="btn-stop" class="secondary" disabled>Stop</button>
+        <button id="btn-play" disabled>Play (PageDown)</button>
+        <button id="btn-panic" class="danger">Panic / Stop (PageUp)</button>
+        <input id="rec-name" type="text" placeholder="Recording title (e.g. Hymn-123)" size="24">
+        <button id="btn-save" class="secondary" disabled>Save JSON</button>
+      </div>
+      <div id="status" class="status">Initializing Web MIDI...</div>
+      <div class="hint">Remote / Keyboard shortcuts: <strong>PageDown</strong> plays the loaded recording (locked out while playing); <strong>PageUp</strong> stops playback and sends All Notes Off.</div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="row" style="justify-content: space-between;">
+          <strong>Local Library</strong>
+          <button id="btn-folder" class="secondary">Open Folder</button>
+        </div>
+        <div id="folder-label" class="hint">No folder selected (Save will download to Downloads).</div>
+        <ul id="file-list" class="file-list"></ul>
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content: space-between;">
+          <strong>Live MIDI Monitor</strong>
+          <button id="btn-clear-log" class="secondary">Clear Log</button>
+        </div>
+        <pre id="midi-log"></pre>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/ui.js"></script>
+</body>
+</html>
