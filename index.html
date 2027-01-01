@@ -2,92 +2,271 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
   <title>Allen Organ MIDI Sequencer</title>
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
-  <meta name="theme-color" content="#1e3a8a">
+  <meta name="theme-color" content="#0b1120">
   <style>
-    :root { font-family: system-ui, -apple-system, sans-serif; color-scheme: dark; }
-    body { margin: 0; background: #0f172a; color: #e2e8f0; padding: 16px; }
-    .container { max-width: 1000px; margin: 0 auto; display: grid; gap: 14px; }
-    .header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
-    h1 { margin: 0; font-size: 1.35rem; }
-    .badge { font-size: 0.8rem; padding: 4px 10px; border-radius: 999px; background: #1e293b; color: #93c5fd; }
-    .card { background: #1e293b; border-radius: 10px; padding: 14px; display: grid; gap: 10px; }
-    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-    select, input[type="text"] {
-      background: #0f172a; color: #f8fafc; border: 1px solid #334155;
-      border-radius: 6px; padding: 6px 10px; font-size: 0.9rem;
+    :root {
+      font-family: system-ui, -apple-system, sans-serif;
+      color-scheme: dark;
+      --bg: #0b1120;
+      --card: #151e32;
+      --border: #26344f;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --play: #16a34a;
+      --danger: #dc2626;
+      --amber: #f59e0b;
     }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text);
+      min-height: 100vh; display: flex; flex-direction: column;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .hidden { display: none !important; }
+
+    /* Top bar */
+    header {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 12px 16px; background: #0f172a; border-bottom: 1px solid var(--border);
+      gap: 10px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand h1 { margin: 0; font-size: 1.15rem; font-weight: 700; }
+    .midi-dot {
+      width: 10px; height: 10px; border-radius: 50%; background: #ef4444;
+      display: inline-block; flex-shrink: 0;
+    }
+    .midi-dot.ok { background: #22c55e; }
+    .header-actions { display: flex; gap: 8px; align-items: center; }
+
+    main { flex: 1; max-width: 900px; width: 100%; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+
+    /* Buttons & Inputs */
     button {
-      background: #2563eb; color: white; border: none; border-radius: 6px;
-      padding: 8px 14px; font-size: 0.9rem; font-weight: 600; cursor: pointer;
+      background: #2563eb; color: #fff; border: none; border-radius: 10px;
+      padding: 10px 16px; font-size: 0.95rem; font-weight: 600; cursor: pointer;
+      touch-action: manipulation;
     }
-    button:disabled { opacity: 0.4; cursor: not-allowed; }
-    button.secondary { background: #334155; }
-    button.danger { background: #dc2626; }
-    button.rec-active { background: #b91c1c; }
-    .status { font-weight: 600; color: #38bdf8; min-height: 1.4em; }
-    .grid-2 { display: grid; grid-template-columns: 280px 1fr; gap: 14px; }
-    @media (max-width: 760px) { .grid-2 { grid-template-columns: 1fr; } }
-    .file-list { list-style: none; margin: 0; padding: 0; max-height: 360px; overflow-y: auto; display: grid; gap: 6px; }
-    .file-list li {
-      padding: 8px 10px; background: #0f172a; border: 1px solid #334155;
-      border-radius: 6px; cursor: pointer; font-size: 0.9rem; word-break: break-word;
+    button:active { transform: scale(0.98); }
+    button:disabled { opacity: 0.35; cursor: not-allowed; transform: none; }
+    button.secondary { background: #243047; color: #e2e8f0; }
+    button.danger { background: var(--danger); }
+    button.play-btn { background: var(--play); }
+    button.ghost { background: transparent; border: 1px solid var(--border); color: var(--muted); padding: 7px 12px; font-size: 0.85rem; }
+
+    input, select {
+      background: #0b1120; color: #f8fafc; border: 1px solid var(--border);
+      border-radius: 8px; padding: 9px 12px; font-size: 0.95rem;
     }
-    .file-list li.selected { border-color: #38bdf8; background: #172554; }
+
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 14px; padding: 16px; display: grid; gap: 12px;
+    }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .space-between { justify-content: space-between; }
+    .muted { color: var(--muted); font-size: 0.9rem; }
+
+    /* Clergy Service Picker */
+    .service-list { display: grid; gap: 12px; }
+    .service-card {
+      background: var(--card); border: 2px solid var(--border); border-radius: 14px;
+      padding: 18px 20px; cursor: pointer; display: flex; justify-content: space-between;
+      align-items: center; gap: 12px; text-align: left; width: 100%; color: var(--text);
+    }
+    .service-card.nearest { border-color: var(--amber); background: #1c2438; }
+    .service-title { font-size: 1.25rem; font-weight: 700; margin-bottom: 4px; }
+    .service-meta { font-size: 0.95rem; color: var(--muted); }
+    .pill {
+      background: var(--amber); color: #0b1120; font-size: 0.78rem;
+      font-weight: 800; padding: 4px 10px; border-radius: 999px; text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    /* Clergy Service Queue Player */
+    .queue-banner {
+      background: #0f172a; border: 1px solid var(--border); border-radius: 12px;
+      padding: 12px 16px; font-size: 1.05rem; font-weight: 600; color: var(--accent);
+      min-height: 2.8rem; display: flex; align-items: center;
+    }
+    .queue-banner.playing { border-color: #22c55e; color: #4ade80; }
+    .queue-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+    .queue-item {
+      padding: 16px 18px; border-radius: 12px; background: var(--card);
+      border: 2px solid var(--border); display: flex; align-items: center;
+      justify-content: space-between; gap: 12px; cursor: pointer; font-size: 1.15rem;
+    }
+    .queue-item.active {
+      border-color: var(--accent); background: #172554; font-weight: 700;
+    }
+    .queue-item.done { opacity: 0.55; }
+    .cursor-tag {
+      font-size: 0.8rem; font-weight: 800; padding: 4px 10px; border-radius: 999px;
+      background: var(--accent); color: #0b1120; white-space: nowrap;
+    }
+
+    .transport-bar {
+      position: sticky; bottom: 0; background: #0b1120; padding: 12px 0 4px;
+      display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
+    }
+    .transport-bar .big { padding: 20px 14px; font-size: 1.25rem; border-radius: 14px; }
+    .transport-nav { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .transport-nav button { padding: 14px; font-size: 1.05rem; }
+
+    /* Admin Tabs */
+    .tabs { display: flex; gap: 8px; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+    .tab-btn { background: transparent; border: 1px solid var(--border); color: var(--muted); }
+    .tab-btn.active { background: #2563eb; border-color: #2563eb; color: #fff; }
     pre {
       margin: 0; background: #020617; color: #4ade80; padding: 12px;
-      height: 360px; overflow-y: auto; font-size: 12.5px; border-radius: 6px;
+      height: 260px; overflow-y: auto; font-size: 12.5px; border-radius: 8px;
+      border: 1px solid var(--border);
     }
-    .hint { font-size: 0.8rem; color: #94a3b8; }
+    .list-item {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      padding: 10px 12px; background: #0f172a; border: 1px solid var(--border); border-radius: 8px;
+    }
+
+    /* Sanctuary Dim Overlay (still readable, low glare, instant tap/key wake) */
+    #dim-overlay {
+      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.72);
+      pointer-events: none; opacity: 0; transition: opacity 1.2s ease; z-index: 999;
+    }
+    body.sanctuary-dim #dim-overlay { opacity: 1; }
   </style>
 </head>
 <body>
-  <div class="container">
-    <div class="header">
-      <h1>Allen MDS-73 MIDI Sequencer</h1>
-      <span id="offline-badge" class="badge">Checking offline cache...</span>
-    </div>
+  <div id="dim-overlay"></div>
 
-    <div class="card">
-      <div class="row">
-        <label>MIDI In: <select id="midi-in"></select></label>
-        <label>MIDI Out: <select id="midi-out"></select></label>
-        <label><input type="checkbox" id="filter-clock" checked> Ignore Active Sensing / Clock (0xFE / 0xF8)</label>
-      </div>
-      <div class="row">
-        <button id="btn-rec">Start Recording</button>
-        <button id="btn-stop" class="secondary" disabled>Stop</button>
-        <button id="btn-play" disabled>Play (PageDown)</button>
-        <button id="btn-panic" class="danger">Panic / Stop (PageUp)</button>
-        <input id="rec-name" type="text" placeholder="Recording title (e.g. Hymn-123)" size="24">
-        <button id="btn-save" class="secondary" disabled>Save JSON</button>
-      </div>
-      <div id="status" class="status">Initializing Web MIDI...</div>
-      <div class="hint">Remote / Keyboard shortcuts: <strong>PageDown</strong> plays the loaded recording (locked out while playing); <strong>PageUp</strong> stops playback and sends All Notes Off.</div>
+  <header>
+    <div class="brand">
+      <span id="midi-dot" class="midi-dot" title="MIDI connection status"></span>
+      <h1 id="header-title">Organ Service Music</h1>
     </div>
+    <div class="header-actions">
+      <button id="btn-back-services" class="ghost hidden">← Services</button>
+      <button id="btn-toggle-admin" class="ghost">⚙ Organist</button>
+    </div>
+  </header>
 
-    <div class="grid-2">
-      <div class="card">
-        <div class="row" style="justify-content: space-between;">
-          <strong>Local Library</strong>
-          <button id="btn-folder" class="secondary">Open Folder</button>
+  <main>
+    <!-- VIEW 1: CLERGY SERVICE PICKER (DEFAULT LANDING SCREEN) -->
+    <section id="view-services" class="card">
+      <div class="row space-between">
+        <div>
+          <h2 style="margin:0; font-size:1.3rem;">Select a Service</h2>
+          <div class="muted">Tap a service below to open its music queue.</div>
         </div>
-        <div id="folder-label" class="hint">No folder selected (Save will download to Downloads).</div>
-        <ul id="file-list" class="file-list"></ul>
+      </div>
+      <div id="service-list" class="service-list"></div>
+      <div id="empty-services" class="muted hidden">
+        No services have been set up yet. Tap <strong>⚙ Organist</strong> to record or import music and build a service queue.
+      </div>
+    </section>
+
+    <!-- VIEW 2: CLERGY SERVICE QUEUE PLAYER -->
+    <section id="view-player" class="hidden" style="display:flex; flex-direction:column; gap:12px; flex:1;">
+      <div class="row space-between">
+        <div>
+          <h2 id="player-service-title" style="margin:0; font-size:1.35rem;"></h2>
+          <div id="player-service-date" class="muted"></div>
+        </div>
       </div>
 
+      <div id="player-banner" class="queue-banner">Ready — press Play (or clicker Next) to begin.</div>
+
+      <ul id="queue-list" class="queue-list"></ul>
+
+      <div class="transport-bar">
+        <button id="clergy-play" class="big play-btn">▶ PLAY</button>
+        <button id="clergy-stop" class="big danger">■ STOP / PANIC</button>
+        <div class="transport-nav">
+          <button id="clergy-prev" class="secondary">▲ Previous Track</button>
+          <button id="clergy-next" class="secondary">▼ Next Track</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 3: ORGANIST / ADMIN BACKEND -->
+    <section id="view-admin" class="hidden" style="display:grid; gap:14px;">
       <div class="card">
-        <div class="row" style="justify-content: space-between;">
-          <strong>Live MIDI Monitor</strong>
-          <button id="btn-clear-log" class="secondary">Clear Log</button>
+        <div class="row space-between">
+          <strong>MIDI Hardware</strong>
+          <span id="offline-badge" class="muted">Checking offline cache...</span>
+        </div>
+        <div class="row">
+          <label>MIDI In: <select id="midi-in"></select></label>
+          <label>MIDI Out: <select id="midi-out"></select></label>
+          <button id="btn-zero-now" class="secondary">Send General Cancel + Open Expr</button>
+        </div>
+        <div id="admin-status" class="muted">Ready.</div>
+      </div>
+
+      <div class="tabs">
+        <button class="tab-btn active" data-tab="record">Record</button>
+        <button class="tab-btn" data-tab="services">Service Queues</button>
+        <button class="tab-btn" data-tab="library">Library & Backup</button>
+      </div>
+
+      <!-- ADMIN TAB: RECORD -->
+      <div id="tab-record" class="card">
+        <div class="row">
+          <label><input type="checkbox" id="chk-zero-point" checked> Start from General Cancel + Open Expression (t=0)</label>
+          <label>Expr Level: <input type="number" id="expr-level" value="115" min="24" max="126" style="width:78px;"></label>
+        </div>
+        <div class="row">
+          <button id="btn-rec">Start Recording</button>
+          <button id="btn-stop" class="secondary" disabled>Stop</button>
+          <button id="btn-test-play" class="play-btn" disabled>Test Play</button>
+          <button id="btn-panic" class="danger">Panic</button>
+        </div>
+        <div class="row">
+          <input id="rec-title" type="text" placeholder="Track title (e.g. Hymn 324 - Picardy)" style="flex:1; min-width:220px;">
+          <button id="btn-save-track" disabled>Save to Library</button>
+        </div>
+        <div class="row space-between">
+          <strong>Live MDS-73 Monitor</strong>
+          <button id="btn-clear-log" class="ghost">Clear</button>
         </div>
         <pre id="midi-log"></pre>
       </div>
-    </div>
-  </div>
+
+      <!-- ADMIN TAB: SERVICE QUEUE BUILDER -->
+      <div id="tab-services" class="card hidden">
+        <div class="row">
+          <select id="edit-service-select" style="flex:1;"></select>
+          <button id="btn-new-service" class="secondary">+ New Service</button>
+          <button id="btn-delete-service" class="danger">Delete</button>
+        </div>
+        <div class="row">
+          <input id="svc-title" type="text" placeholder="e.g. Eucharist — 18th Sunday in Ordinary Time" style="flex:2; min-width:220px;">
+          <input id="svc-date" type="date" style="flex:1; min-width:150px;">
+          <button id="btn-save-service">Save Service</button>
+        </div>
+        <div class="row">
+          <select id="add-track-select" style="flex:1;"></select>
+          <button id="btn-add-track" class="secondary">+ Add to Queue</button>
+        </div>
+        <div id="svc-tracks-list" style="display:grid; gap:8px;"></div>
+      </div>
+
+      <!-- ADMIN TAB: LIBRARY & BACKUP -->
+      <div id="tab-library" class="card hidden">
+        <div class="row">
+          <button id="btn-export-backup">Share / Export Backup (Quick Share)</button>
+          <button id="btn-import-trigger" class="secondary">Import JSON / Backup</button>
+          <input id="import-file-input" type="file" accept=".json,application/json" multiple class="hidden">
+        </div>
+        <div class="muted">Import supports full v2 backups or individual v1 recording .json files.</div>
+        <div id="library-list" style="display:grid; gap:8px;"></div>
+      </div>
+    </section>
+  </main>
 
   <script type="module" src="./src/ui.js"></script>
 </body>

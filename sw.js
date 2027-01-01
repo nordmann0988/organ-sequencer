@@ -1,9 +1,10 @@
-const CACHE_NAME = "organ-sequencer-v1";
+const CACHE_NAME = "organ-sequencer-v2";
 const ASSETS = [
   "./",
   "./index.html",
   "./manifest.json",
   "./icon.svg",
+  "./src/mds73-map.js",
   "./src/midi-engine.js",
   "./src/storage.js",
   "./src/ui.js"
