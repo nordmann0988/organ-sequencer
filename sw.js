@@ -1,4 +1,4 @@
-const CACHE_NAME = "organ-sequencer-v2";
+const CACHE_NAME = "organ-sequencer-v2.1";
 const ASSETS = [
   "./",
   "./index.html",

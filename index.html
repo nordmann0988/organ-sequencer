@@ -56,7 +56,32 @@
     button:disabled { opacity: 0.35; cursor: not-allowed; transform: none; }
     button.secondary { background: #243047; color: #e2e8f0; }
     button.danger { background: var(--danger); }
-    button.play-btn { background: var(--play); }
+    button.play-btn {
+      background: var(--play);
+      border: 2px solid var(--play);
+      position: relative;
+      overflow: hidden;
+    }
+    button.play-btn.in-progress {
+      background: transparent;
+      border: 2px solid var(--play);
+    }
+    button.play-btn .btn-fill {
+      position: absolute;
+      inset: 0 auto 0 0;
+      width: 0%;
+      background: var(--play);
+      pointer-events: none;
+      z-index: 0;
+    }
+    button.play-btn.paused .btn-fill {
+      opacity: 0.55;
+    }
+    button.play-btn .btn-label {
+      position: relative;
+      z-index: 1;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+    }
     button.ghost { background: transparent; border: 1px solid var(--border); color: var(--muted); padding: 7px 12px; font-size: 0.85rem; }
 
     input, select {
@@ -95,6 +120,7 @@
       min-height: 2.8rem; display: flex; align-items: center;
     }
     .queue-banner.playing { border-color: #22c55e; color: #4ade80; }
+    .queue-banner.paused { border-color: var(--amber); color: #fbbf24; }
     .queue-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
     .queue-item {
       padding: 16px 18px; border-radius: 12px; background: var(--card);
@@ -183,8 +209,11 @@
       <ul id="queue-list" class="queue-list"></ul>
 
       <div class="transport-bar">
-        <button id="clergy-play" class="big play-btn">▶ PLAY</button>
-        <button id="clergy-stop" class="big danger">■ STOP / PANIC</button>
+        <button id="clergy-play" class="big play-btn">
+          <span id="clergy-play-fill" class="btn-fill"></span>
+          <span id="clergy-play-label" class="btn-label">▶ PLAY</span>
+        </button>
+        <button id="clergy-stop" class="big danger">■ Abort Performance</button>
         <div class="transport-nav">
           <button id="clergy-prev" class="secondary">▲ Previous Track</button>
           <button id="clergy-next" class="secondary">▼ Next Track</button>
