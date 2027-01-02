@@ -1,18 +1,4 @@
-export function decodeMidi(bytes) {
-  const b0 = bytes[0];
-  if (b0 === 0xf0) return `SysEx (${bytes.length} bytes)`;
-  const type = b0 & 0xf0;
-  const ch = (b0 & 0x0f) + 1;
-  if (type === 0x90) {
-    return bytes[2] > 0
-      ? `Note On  ch=${ch} note=${bytes[1]} vel=${bytes[2]}`
-      : `Note Off ch=${ch} note=${bytes[1]}`;
-  }
-  if (type === 0x80) return `Note Off ch=${ch} note=${bytes[1]}`;
-  if (type === 0xb0) return `CC       ch=${ch} cc=${bytes[1]} val=${bytes[2]}`;
-  if (type === 0xc0) return `ProgChg  ch=${ch} prog=${bytes[1]}`;
-  return `Other    0x${b0.toString(16)}`;
-}
+import { NrpnDecoder, buildZeroPointEvents } from "./mds73-map.js";
 
 export function toHex(bytes) {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(" ");
@@ -28,10 +14,12 @@ export class MidiEngine {
     this.activeInput = null;
     this.activeOutput = null;
     this.ignoreClock = true;
+    this.decoder = new NrpnDecoder();
 
     this.recording = false;
     this.recordStartTime = null;
     this.recordedEvents = [];
+    this.lastProgramEvent = null;
 
     this.playing = false;
     this.schedulerTimer = null;
@@ -68,6 +56,15 @@ export class MidiEngine {
     const bytes = event.data;
     if (this.ignoreClock && (bytes[0] === 0xfe || bytes[0] === 0xf8)) return;
 
+    // Filter mechanical switch bounce on duplicate rapid Program Changes (<250ms)
+    if ((bytes[0] & 0xf0) === 0xc0) {
+      const key = `${bytes[0]}:${bytes[1]}`;
+      if (this.lastProgramEvent && this.lastProgramEvent.key === key && (event.timeStamp - this.lastProgramEvent.t) < 250) {
+        return;
+      }
+      this.lastProgramEvent = { key, t: event.timeStamp };
+    }
+
     let offsetMs = null;
     if (this.recording) {
       if (this.recordStartTime === null) this.recordStartTime = event.timeStamp;
@@ -75,38 +72,64 @@ export class MidiEngine {
       this.recordedEvents.push({ t: offsetMs, b: Array.from(bytes) });
     }
 
-    this.onMessage({
-      bytes,
-      timeStamp: event.timeStamp,
-      offsetMs,
-      count: this.recordedEvents.length
-    });
+    const decoded = this.decoder.decode(bytes);
+    if (decoded !== null) {
+      this.onMessage({
+        bytes,
+        decoded,
+        timeStamp: event.timeStamp,
+        offsetMs,
+        count: this.recordedEvents.length
+      });
+    }
   }
 
-  startRecording() {
+  sendZeroPoint(expressionLevel = 115) {
+    if (!this.activeOutput) return false;
+    const base = performance.now() + 10;
+    for (const ev of buildZeroPointEvents(expressionLevel)) {
+      this.activeOutput.send(new Uint8Array(ev.b), base + ev.t);
+    }
+    return true;
+  }
+
+  startRecording({ sendZeroPointFirst = false, expressionLevel = 115 } = {}) {
     this.stopPlayback();
+    if (sendZeroPointFirst) this.sendZeroPoint(expressionLevel);
     this.recordedEvents = [];
     this.recordStartTime = null;
+    this.lastProgramEvent = null;
     this.recording = true;
   }
 
-  stopRecording(title = "Untitled") {
+  stopRecording(title = "Untitled", { prependZeroPoint = false, expressionLevel = 115 } = {}) {
     this.recording = false;
-    const events = this.recordedEvents;
+    let events = this.recordedEvents;
+
+    if (prependZeroPoint && events.length > 0) {
+      const prefix = buildZeroPointEvents(expressionLevel);
+      const SHIFT_MS = 120;
+      events = [
+        ...prefix,
+        ...events.map((ev) => ({ t: +(ev.t + SHIFT_MS).toFixed(2), b: ev.b }))
+      ];
+    }
+
     const durationMs = events.length ? events[events.length - 1].t : 0;
     return {
-      schemaVersion: 1,
+      schemaVersion: 2,
       title,
       capturedAt: new Date().toISOString(),
       sourcePort: this.activeInput?.name || "unknown",
+      zeroPointApplied: prependZeroPoint,
       durationMs,
       events
     };
   }
 
   play(recording) {
-    if (!this.activeOutput) throw new Error("No MIDI output port selected.");
-    if (!recording?.events?.length) throw new Error("Recording has no MIDI events.");
+    if (!this.activeOutput) throw new Error("No MIDI output port connected.");
+    if (!recording?.events?.length) throw new Error("Track has no MIDI events.");
     if (this.playing) return;
 
     const events = recording.events;
@@ -129,7 +152,7 @@ export class MidiEngine {
       }
 
       if (index >= events.length) {
-        const remainingMs = Math.max(0, baseTime + recording.durationMs - performance.now()) + 100;
+        const remainingMs = Math.max(0, baseTime + recording.durationMs - performance.now()) + 120;
         clearInterval(this.schedulerTimer);
         this.schedulerTimer = setTimeout(() => {
           this.playing = false;
