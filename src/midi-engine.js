@@ -22,6 +22,11 @@ export class MidiEngine {
     this.lastProgramEvent = null;
 
     this.playing = false;
+    this.paused = false;
+    this.currentRecording = null;
+    this.baseTime = 0;
+    this.pausedAtMs = 0;
+    this.playIndex = 0;
     this.schedulerTimer = null;
   }
 
@@ -127,37 +132,39 @@ export class MidiEngine {
     };
   }
 
-  play(recording) {
-    if (!this.activeOutput) throw new Error("No MIDI output port connected.");
-    if (!recording?.events?.length) throw new Error("Track has no MIDI events.");
-    if (this.playing) return;
-
+  _startScheduler(startOffsetMs = 0) {
+    const recording = this.currentRecording;
     const events = recording.events;
     const LOOKAHEAD_MS = 200;
     const TICK_MS = 50;
-    const baseTime = performance.now() + 60;
-    let index = 0;
+
+    this.baseTime = performance.now() + 60 - startOffsetMs;
+    this.playIndex = events.findIndex((ev) => ev.t >= startOffsetMs);
+    if (this.playIndex === -1) this.playIndex = events.length;
 
     this.playing = true;
-    this.onPlaybackState({ playing: true, title: recording.title, durationMs: recording.durationMs });
+    this.paused = false;
 
     const scheduleChunk = () => {
       if (!this.playing) return;
-      const horizon = performance.now() - baseTime + LOOKAHEAD_MS;
+      const horizon = performance.now() - this.baseTime + LOOKAHEAD_MS;
 
-      while (index < events.length && events[index].t <= horizon) {
-        const ev = events[index];
-        this.activeOutput.send(new Uint8Array(ev.b), baseTime + ev.t);
-        index++;
+      while (this.playIndex < events.length && events[this.playIndex].t <= horizon) {
+        const ev = events[this.playIndex];
+        this.activeOutput.send(new Uint8Array(ev.b), this.baseTime + ev.t);
+        this.playIndex++;
       }
 
-      if (index >= events.length) {
-        const remainingMs = Math.max(0, baseTime + recording.durationMs - performance.now()) + 120;
+      if (this.playIndex >= events.length) {
+        const remainingMs = Math.max(0, this.baseTime + recording.durationMs - performance.now()) + 120;
         clearInterval(this.schedulerTimer);
         this.schedulerTimer = setTimeout(() => {
           this.playing = false;
+          this.paused = false;
+          this.pausedAtMs = 0;
+          this.currentRecording = null;
           this.schedulerTimer = null;
-          this.onPlaybackState({ playing: false, completed: true });
+          this.onPlaybackState({ playing: false, paused: false, completed: true });
         }, remainingMs);
       }
     };
@@ -166,16 +173,82 @@ export class MidiEngine {
     this.schedulerTimer = setInterval(scheduleChunk, TICK_MS);
   }
 
+  play(recording) {
+    if (!this.activeOutput) throw new Error("No MIDI output port connected.");
+    if (!recording?.events?.length) throw new Error("Track has no MIDI events.");
+    if (this.playing) return;
+
+    this.currentRecording = recording;
+    this.pausedAtMs = 0;
+    this._startScheduler(0);
+    this.onPlaybackState({
+      playing: true,
+      paused: false,
+      title: recording.title,
+      durationMs: recording.durationMs,
+      elapsedMs: 0
+    });
+  }
+
+  pause() {
+    if (!this.playing || !this.currentRecording) return;
+    const { elapsedMs, durationMs } = this.getProgress();
+    if (this.schedulerTimer) {
+      clearInterval(this.schedulerTimer);
+      clearTimeout(this.schedulerTimer);
+      this.schedulerTimer = null;
+    }
+    this.playing = false;
+    this.paused = true;
+    this.pausedAtMs = elapsedMs;
+    this.panic();
+    this.onPlaybackState({
+      playing: false,
+      paused: true,
+      completed: false,
+      title: this.currentRecording.title,
+      durationMs,
+      elapsedMs
+    });
+  }
+
+  resume() {
+    if (!this.paused || !this.currentRecording) return;
+    if (!this.activeOutput) throw new Error("No MIDI output port connected.");
+    this._startScheduler(this.pausedAtMs);
+    this.onPlaybackState({
+      playing: true,
+      paused: false,
+      title: this.currentRecording.title,
+      durationMs: this.currentRecording.durationMs,
+      elapsedMs: this.pausedAtMs
+    });
+  }
+
+  getProgress() {
+    if (!this.currentRecording) return { elapsedMs: 0, durationMs: 0, ratio: 0 };
+    const durationMs = this.currentRecording.durationMs || 0;
+    const rawElapsed = this.playing
+      ? performance.now() - this.baseTime
+      : this.pausedAtMs;
+    const elapsedMs = Math.max(0, Math.min(durationMs, rawElapsed));
+    const ratio = durationMs > 0 ? elapsedMs / durationMs : 0;
+    return { elapsedMs, durationMs, ratio };
+  }
+
   stopPlayback() {
     if (this.schedulerTimer) {
       clearInterval(this.schedulerTimer);
       clearTimeout(this.schedulerTimer);
       this.schedulerTimer = null;
     }
-    const wasPlaying = this.playing;
+    const wasActive = this.playing || this.paused;
     this.playing = false;
+    this.paused = false;
+    this.pausedAtMs = 0;
+    this.currentRecording = null;
     this.panic();
-    if (wasPlaying) this.onPlaybackState({ playing: false, completed: false });
+    if (wasActive) this.onPlaybackState({ playing: false, paused: false, completed: false });
   }
 
   panic() {

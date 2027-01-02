@@ -20,6 +20,8 @@ const playerDateEl = document.getElementById("player-service-date");
 const playerBannerEl = document.getElementById("player-banner");
 const queueListEl = document.getElementById("queue-list");
 const clergyPlayBtn = document.getElementById("clergy-play");
+const clergyPlayFill = document.getElementById("clergy-play-fill");
+const clergyPlayLabel = document.getElementById("clergy-play-label");
 const clergyStopBtn = document.getElementById("clergy-stop");
 const clergyPrevBtn = document.getElementById("clergy-prev");
 const clergyNextBtn = document.getElementById("clergy-next");
@@ -68,6 +70,7 @@ let editingService = null;
 let wakeLock = null;
 let dimTimer = null;
 let lastTriggerTime = 0;
+let progressRaf = null;
 
 function formatDuration(ms) {
   const sec = Math.max(0, Math.round((ms || 0) / 1000));
@@ -80,6 +83,46 @@ function log(line) {
   logEl.textContent += line + "\n";
   if (logEl.textContent.length > 40000) logEl.textContent = logEl.textContent.slice(-25000);
   logEl.scrollTop = logEl.scrollHeight;
+}
+
+// Play button progress-bar visual helper
+function setPlayButtonVisual(mode, ratio = 0) {
+  const pct = `${(Math.max(0, Math.min(1, ratio)) * 100).toFixed(2)}%`;
+  if (mode === "playing") {
+    clergyPlayBtn.classList.add("in-progress");
+    clergyPlayBtn.classList.remove("paused");
+    clergyPlayFill.style.width = pct;
+    clergyPlayLabel.textContent = "|| Pause...";
+  } else if (mode === "paused") {
+    clergyPlayBtn.classList.add("in-progress", "paused");
+    clergyPlayFill.style.width = pct;
+    clergyPlayLabel.textContent = "▶ Resume";
+  } else {
+    clergyPlayBtn.classList.remove("in-progress", "paused");
+    clergyPlayFill.style.width = "0%";
+    clergyPlayLabel.textContent = "▶ PLAY";
+  }
+}
+
+function stopProgressLoop() {
+  if (progressRaf !== null) {
+    cancelAnimationFrame(progressRaf);
+    progressRaf = null;
+  }
+}
+
+function startProgressLoop() {
+  stopProgressLoop();
+  const tick = () => {
+    if (!engine.playing || currentView !== "player") {
+      progressRaf = null;
+      return;
+    }
+    const { ratio } = engine.getProgress();
+    clergyPlayFill.style.width = `${(ratio * 100).toFixed(2)}%`;
+    progressRaf = requestAnimationFrame(tick);
+  };
+  progressRaf = requestAnimationFrame(tick);
 }
 
 // Keep screen awake & manage Sanctuary Dim (dims gently after 3 min idle)
@@ -141,14 +184,33 @@ const engine = new MidiEngine({
     log(`[${tLabel.padStart(9)}] ${decoded.padEnd(38)} | ${toHex(bytes)}`);
     if (engine.recording) adminStatus.textContent = `Recording... (${count} events)`;
   },
-  onPlaybackState: ({ playing, title, durationMs, completed }) => {
+  onPlaybackState: ({ playing, paused, title, durationMs, elapsedMs, completed }) => {
     if (playing) {
       resetSanctuaryDim();
       playerBannerEl.classList.add("playing");
+      playerBannerEl.classList.remove("paused");
       playerBannerEl.textContent = `Playing: ${title} (${formatDuration(durationMs)})`;
       adminStatus.textContent = `Playing "${title}"...`;
-    } else {
+      if (currentView === "player") {
+        const { ratio } = engine.getProgress();
+        setPlayButtonVisual("playing", ratio);
+        startProgressLoop();
+      }
+    } else if (paused) {
+      stopProgressLoop();
       playerBannerEl.classList.remove("playing");
+      playerBannerEl.classList.add("paused");
+      playerBannerEl.textContent = `Paused: ${title} (${formatDuration(elapsedMs)} / ${formatDuration(durationMs)})`;
+      adminStatus.textContent = `Paused "${title}".`;
+      if (currentView === "player") {
+        const { ratio } = engine.getProgress();
+        setPlayButtonVisual("paused", ratio);
+      }
+      resetSanctuaryDim();
+    } else {
+      stopProgressLoop();
+      playerBannerEl.classList.remove("playing", "paused");
+      setPlayButtonVisual("idle", 0);
       if (completed && currentView === "player" && activeQueueTracks.length > 0) {
         if (cursorIndex < activeQueueTracks.length - 1) {
           cursorIndex++;
@@ -156,24 +218,26 @@ const engine = new MidiEngine({
         } else {
           playerBannerEl.textContent = "Service queue complete.";
         }
-        renderQueue();
       } else {
-        playerBannerEl.textContent = completed ? "Playback finished." : "Stopped (All Notes Off sent).";
+        playerBannerEl.textContent = completed
+          ? "Playback finished."
+          : "Performance aborted (All Notes Off sent).";
       }
       adminStatus.textContent = completed ? "Playback finished." : "Playback stopped.";
       resetSanctuaryDim();
     }
-    clergyPlayBtn.disabled = playing || !activeQueueTracks[cursorIndex];
-    clergyPrevBtn.disabled = playing || cursorIndex <= 0;
-    clergyNextBtn.disabled = playing || cursorIndex >= activeQueueTracks.length - 1;
-    btnRec.disabled = playing;
-    btnTestPlay.disabled = playing || !draftRecording;
+
+    if (currentView === "player") renderQueue();
+    btnRec.disabled = playing || paused;
+    btnTestPlay.disabled = playing || paused || !draftRecording;
   }
 });
 
 // Navigation
 function setView(view) {
-  if (engine.playing) engine.stopPlayback();
+  if (engine.playing || engine.paused) engine.stopPlayback();
+  stopProgressLoop();
+  setPlayButtonVisual("idle", 0);
   currentView = view;
   viewServices.classList.toggle("hidden", view !== "services");
   viewPlayer.classList.toggle("hidden", view !== "player");
@@ -252,12 +316,14 @@ function openServicePlayer(svc) {
   playerBannerEl.textContent = activeQueueTracks.length
     ? `Next up: ${activeQueueTracks[0].title}`
     : "This service has no tracks yet.";
-  renderQueue();
   setView("player");
+  renderQueue();
 }
 
 function renderQueue() {
   queueListEl.replaceChildren();
+  const busy = engine.playing || engine.paused;
+
   activeQueueTracks.forEach((trk, idx) => {
     const li = document.createElement("li");
     li.className = "queue-item";
@@ -269,7 +335,7 @@ function renderQueue() {
     const right = document.createElement("span");
     if (idx === cursorIndex) {
       right.className = "cursor-tag";
-      right.textContent = engine.playing ? "PLAYING" : "▶ NEXT";
+      right.textContent = engine.playing ? "PLAYING" : engine.paused ? "PAUSED" : "▶ NEXT";
     } else {
       right.className = "muted";
       right.textContent = formatDuration(trk.durationMs);
@@ -277,7 +343,7 @@ function renderQueue() {
 
     li.append(left, right);
     li.addEventListener("click", () => {
-      if (engine.playing) return;
+      if (busy) return;
       cursorIndex = idx;
       playerBannerEl.textContent = `Selected: ${trk.title}`;
       renderQueue();
@@ -285,16 +351,29 @@ function renderQueue() {
     queueListEl.append(li);
   });
 
-  clergyPlayBtn.disabled = engine.playing || !activeQueueTracks[cursorIndex];
-  clergyPrevBtn.disabled = engine.playing || cursorIndex <= 0;
-  clergyNextBtn.disabled = engine.playing || cursorIndex >= activeQueueTracks.length - 1;
+  clergyPlayBtn.disabled = !activeQueueTracks[cursorIndex];
+  clergyPrevBtn.disabled = busy || cursorIndex <= 0;
+  clergyNextBtn.disabled = busy || cursorIndex >= activeQueueTracks.length - 1;
 }
 
-function triggerClergyPlay() {
+function triggerClergyPlayOrPause() {
   const now = performance.now();
-  if (engine.playing || !activeQueueTracks[cursorIndex]) return;
-  if (now - lastTriggerTime < 1500) return; // Double-tap lockout
+  if (now - lastTriggerTime < 400) return; // Short bounce guard
   lastTriggerTime = now;
+
+  if (engine.playing) {
+    engine.pause();
+    return;
+  }
+  if (engine.paused) {
+    try {
+      engine.resume();
+    } catch (err) {
+      playerBannerEl.textContent = `Cannot resume: ${err.message}`;
+    }
+    return;
+  }
+  if (!activeQueueTracks[cursorIndex]) return;
   try {
     engine.play(activeQueueTracks[cursorIndex]);
     renderQueue();
@@ -303,16 +382,20 @@ function triggerClergyPlay() {
   }
 }
 
-clergyPlayBtn.addEventListener("click", triggerClergyPlay);
-clergyStopBtn.addEventListener("click", () => { engine.stopPlayback(); renderQueue(); });
+clergyPlayBtn.addEventListener("click", triggerClergyPlayOrPause);
+clergyStopBtn.addEventListener("click", () => {
+  engine.stopPlayback();
+  setPlayButtonVisual("idle", 0);
+  renderQueue();
+});
 clergyPrevBtn.addEventListener("click", () => {
-  if (engine.playing || cursorIndex <= 0) return;
+  if (engine.playing || engine.paused || cursorIndex <= 0) return;
   cursorIndex--;
   playerBannerEl.textContent = `Selected: ${activeQueueTracks[cursorIndex].title}`;
   renderQueue();
 });
 clergyNextBtn.addEventListener("click", () => {
-  if (engine.playing || cursorIndex >= activeQueueTracks.length - 1) return;
+  if (engine.playing || engine.paused || cursorIndex >= activeQueueTracks.length - 1) return;
   cursorIndex++;
   playerBannerEl.textContent = `Selected: ${activeQueueTracks[cursorIndex].title}`;
   renderQueue();
@@ -323,10 +406,11 @@ window.addEventListener("keydown", (e) => {
   if (currentView !== "player") return;
   if (e.key === "PageDown" || e.key === " " || e.key === "Enter") {
     e.preventDefault();
-    triggerClergyPlay();
+    triggerClergyPlayOrPause();
   } else if (e.key === "PageUp" || e.key === "Escape") {
     e.preventDefault();
     engine.stopPlayback();
+    setPlayButtonVisual("idle", 0);
     renderQueue();
   } else if (e.key === "ArrowDown" || e.key === "ArrowRight") {
     e.preventDefault();
@@ -387,7 +471,7 @@ btnStop.addEventListener("click", () => {
     btnSaveTrack.disabled = draftRecording.events.length === 0;
     adminStatus.textContent = `Captured ${draftRecording.events.length} events (${formatDuration(draftRecording.durationMs)}).`;
     log(`=== RECORDING STOPPED (${draftRecording.events.length} events) ===`);
-  } else if (engine.playing) {
+  } else if (engine.playing || engine.paused) {
     engine.stopPlayback();
   }
 });
@@ -582,7 +666,7 @@ importFileInput.addEventListener("change", async () => {
 // Boot
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("./sw.js")
-    .then(() => { offlineBadge.textContent = "Offline-Ready PWA (v2)"; })
+    .then(() => { offlineBadge.textContent = "Offline-Ready PWA (v2.1)"; })
     .catch((err) => { offlineBadge.textContent = `Cache error: ${err.message}`; });
 }
 
